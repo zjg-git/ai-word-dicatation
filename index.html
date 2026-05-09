@@ -153,6 +153,14 @@
             border: 1px solid #4f46e5;
             box-shadow: none;
         }
+        button:disabled {
+            background: #94a3b8;
+            box-shadow: none;
+            cursor: not-allowed;
+        }
+        button:disabled:active {
+            transform: none;
+        }
 
         .input-group {
             display: flex;
@@ -214,6 +222,15 @@
             align-items: center;
             gap: 4px;
             cursor: pointer;
+            transition: all 0.2s;
+        }
+        .speak-btn:active {
+            background: #e2e8f0;
+        }
+        .speak-btn.speaking {
+            background: #4f46e5;
+            color: white;
+            border-color: #4f46e5;
         }
 
         .import-area {
@@ -233,6 +250,50 @@
 
         .hidden {
             display: none;
+        }
+
+        .browser-warning {
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            color: #856404;
+            padding: 12px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+        .browser-warning .tips {
+            margin-top: 6px;
+            font-size: 13px;
+        }
+
+        .voice-status {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 4px;
+        }
+        .voice-status.ready {
+            background: #22c55e;
+        }
+        .voice-status.loading {
+            background: #f59e0b;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .voice-select {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-top: 8px;
+            background: white;
         }
     </style>
 </head>
@@ -279,13 +340,35 @@
 
     <!-- 听写面板 -->
     <div class="panel" id="panel-dictation">
-        <div class="card">
-            <div style="display: flex; justify-content: space-between;">
-                <h3>AI 听写</h3>
-                <div class="speak-btn" id="btn-speak-current">🔊 朗读</div>
+        <!-- 浏览器兼容性提示 -->
+        <div class="browser-warning hidden" id="browser-warning">
+            <strong>⚠️ 语音提示</strong>
+            <div class="tips">
+                • iOS 用户请点击一次页面任意位置激活语音<br>
+                • 推荐使用 <b>Chrome 浏览器</b> 获得最佳体验<br>
+                • 微信内打开请点击右上角"在浏览器中打开"<br>
+                • 确保手机媒体音量已开启
             </div>
+        </div>
+
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>AI 听写</h3>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span id="voice-status-indicator" style="font-size: 12px; color: #64748b;"></span>
+                    <div class="speak-btn" id="btn-speak-current">
+                        <span class="voice-status" id="voice-dot"></span>🔊 朗读
+                    </div>
+                </div>
+            </div>
+
+            <!-- 语音选择器 -->
+            <select class="voice-select hidden" id="voice-select">
+                <option value="">加载语音列表中...</option>
+            </select>
+
             <div class="dictation-box" id="current-word-display">🍎</div>
-            <p style="text-align:center; color:#64748b;" id="hint-text">点击“开始听写”随机抽取单词</p>
+            <p style="text-align:center; color:#64748b;" id="hint-text">点击"开始听写"随机抽取单词</p>
             <input type="text" id="user-spell-input" placeholder="输入你听到的单词..." style="margin:12px 0;">
             <div style="display: flex; gap: 8px;">
                 <button id="btn-check-spell" style="flex:2;">检查拼写</button>
@@ -322,6 +405,9 @@
     </div>
 </div>
 
+<!-- 隐藏的备用音频播放器 -->
+<audio id="fallback-audio" style="display:none;"></audio>
+
 <script>
     (function() {
         const STORAGE_KEY = 'ai_word_app_data';
@@ -330,6 +416,12 @@
             dictationLog: [],
             dailyCount: {}
         };
+
+        // 语音相关状态
+        let isSpeaking = false;
+        let availableVoices = [];
+        let selectedVoice = null;
+        let speechSupported = false;
 
         function loadData() {
             const saved = localStorage.getItem(STORAGE_KEY);
@@ -342,6 +434,7 @@
                 } catch (e) {}
             }
         }
+        
         function saveData() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
         }
@@ -376,12 +469,230 @@
         const todayDictationCount = document.getElementById('today-dictation-count');
         const accuracyRate = document.getElementById('accuracy-rate');
         const weekCalendar = document.getElementById('week-calendar');
+        const browserWarning = document.getElementById('browser-warning');
+        const voiceSelect = document.getElementById('voice-select');
+        const voiceDot = document.getElementById('voice-dot');
+        const voiceStatusIndicator = document.getElementById('voice-status-indicator');
+        const fallbackAudio = document.getElementById('fallback-audio');
 
         // 工具：今天日期
         function getToday() {
             return new Date().toISOString().split('T')[0];
         }
 
+        // ============ 语音系统优化 ============
+        
+        // 检测浏览器兼容性
+        function checkBrowserCompatibility() {
+            const ua = navigator.userAgent;
+            const isIOS = /iPhone|iPad|iPod/i.test(ua);
+            const isWeChat = /MicroMessenger/i.test(ua);
+            const isSafari = /Safari/i.test(ua) && !/Chrome/i.test(ua) && !/CriOS/i.test(ua);
+            const isAndroid = /Android/i.test(ua);
+            
+            // 检查语音支持
+            speechSupported = 'speechSynthesis' in window;
+            
+            if (!speechSupported || isWeChat || (isIOS && isSafari)) {
+                browserWarning.classList.remove('hidden');
+                if (isWeChat) {
+                    voiceStatusIndicator.textContent = '⚠️ 微信内不支持语音';
+                } else if (!speechSupported) {
+                    voiceStatusIndicator.textContent = '❌ 浏览器不支持语音';
+                } else {
+                    voiceStatusIndicator.textContent = '📱 iOS Safari 受限';
+                }
+            }
+            
+            if (speechSupported) {
+                initVoiceSystem();
+            }
+        }
+
+        // 初始化语音系统
+        function initVoiceSystem() {
+            // 加载可用语音
+            function loadVoices() {
+                availableVoices = window.speechSynthesis.getVoices();
+                
+                if (availableVoices.length > 0) {
+                    populateVoiceList();
+                    voiceSelect.classList.remove('hidden');
+                    voiceDot.classList.add('ready');
+                    voiceStatusIndicator.textContent = '✅ 语音就绪';
+                }
+            }
+
+            // 首次加载
+            loadVoices();
+            
+            // Chrome 需要异步加载
+            if (window.speechSynthesis.onvoiceschanged !== undefined) {
+                window.speechSynthesis.onvoiceschanged = loadVoices;
+            }
+
+            // iOS 需要用户交互才能激活
+            document.addEventListener('click', function activateSpeech() {
+                if (availableVoices.length === 0) {
+                    loadVoices();
+                }
+                // 发送空语音激活
+                if (window.speechSynthesis.getVoices().length > 0) {
+                    const testUtterance = new SpeechSynthesisUtterance('');
+                    testUtterance.volume = 0;
+                    window.speechSynthesis.speak(testUtterance);
+                }
+            }, { once: false });
+        }
+
+        // 填充语音选择器
+        function populateVoiceList() {
+            voiceSelect.innerHTML = '';
+            
+            // 筛选英语语音
+            const englishVoices = availableVoices.filter(v => 
+                v.lang.startsWith('en-')
+            );
+            
+            if (englishVoices.length === 0) {
+                // 如果没有英语语音，显示所有语音
+                availableVoices.forEach((voice, index) => {
+                    const option = document.createElement('option');
+                    option.value = index;
+                    option.textContent = `${voice.name} (${voice.lang})`;
+                    voiceSelect.appendChild(option);
+                });
+            } else {
+                englishVoices.forEach(voice => {
+                    const actualIndex = availableVoices.indexOf(voice);
+                    const option = document.createElement('option');
+                    option.value = actualIndex;
+                    option.textContent = `${voice.name} (${voice.lang})`;
+                    voiceSelect.appendChild(option);
+                });
+            }
+            
+            // 默认选择第一个
+            if (voiceSelect.options.length > 0) {
+                voiceSelect.selectedIndex = 0;
+                selectedVoice = availableVoices[parseInt(voiceSelect.options[0].value)];
+            }
+        }
+
+        // 语音选择变更
+        voiceSelect.addEventListener('change', function() {
+            const index = parseInt(this.value);
+            if (!isNaN(index) && availableVoices[index]) {
+                selectedVoice = availableVoices[index];
+            }
+        });
+
+        // 优化后的朗读函数
+        function speakWord(word) {
+            if (!word) return;
+            
+            // 检查是否支持语音合成
+            if (!speechSupported) {
+                // 使用备用方案
+                useFallbackSpeech(word);
+                return;
+            }
+            
+            // 取消当前正在播放的语音
+            window.speechSynthesis.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(word);
+            
+            // 如果选择了特定语音，使用它
+            if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+            
+            utterance.lang = 'en-US';
+            utterance.rate = 0.9;
+            utterance.pitch = 1;
+            utterance.volume = 1;
+            
+            // 标记开始朗读
+            utterance.onstart = function() {
+                isSpeaking = true;
+                btnSpeakCurrent.classList.add('speaking');
+                voiceDot.classList.add('loading');
+                voiceDot.classList.remove('ready');
+                voiceStatusIndicator.textContent = '🔊 朗读中...';
+            };
+            
+            // 朗读结束
+            utterance.onend = function() {
+                isSpeaking = false;
+                btnSpeakCurrent.classList.remove('speaking');
+                voiceDot.classList.remove('loading');
+                voiceDot.classList.add('ready');
+                voiceStatusIndicator.textContent = '✅ 语音就绪';
+            };
+            
+            // 错误处理
+            utterance.onerror = function(event) {
+                console.error('Speech error:', event);
+                isSpeaking = false;
+                btnSpeakCurrent.classList.remove('speaking');
+                voiceDot.classList.remove('loading');
+                
+                if (event.error === 'not-allowed') {
+                    voiceStatusIndicator.textContent = '⚠️ 请先点击页面激活语音';
+                    browserWarning.classList.remove('hidden');
+                } else if (event.error === 'interrupted') {
+                    // 正常中断，不显示错误
+                    voiceStatusIndicator.textContent = '✅ 语音就绪';
+                } else {
+                    voiceStatusIndicator.textContent = '❌ 语音播放失败，使用备用方案';
+                    useFallbackSpeech(word);
+                }
+            };
+            
+            // 延迟一点再播放，避免被浏览器阻止
+            setTimeout(() => {
+                window.speechSynthesis.speak(utterance);
+            }, 50);
+        }
+
+        // 备用语音方案（使用有道词典免费API）
+        function useFallbackSpeech(word) {
+            voiceStatusIndicator.textContent = '📱 使用备用语音...';
+            
+            const audioUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(word)}&type=1`;
+            
+            fallbackAudio.src = audioUrl;
+            
+            fallbackAudio.onplay = function() {
+                isSpeaking = true;
+                btnSpeakCurrent.classList.add('speaking');
+                voiceStatusIndicator.textContent = '🔊 朗读中...';
+            };
+            
+            fallbackAudio.onended = function() {
+                isSpeaking = false;
+                btnSpeakCurrent.classList.remove('speaking');
+                voiceStatusIndicator.textContent = '✅ 备用语音播放完成';
+            };
+            
+            fallbackAudio.onerror = function() {
+                isSpeaking = false;
+                btnSpeakCurrent.classList.remove('speaking');
+                voiceStatusIndicator.textContent = '❌ 语音播放失败';
+                
+                // 最后的备用方案：提示用户
+                alert('无法播放语音。建议：\n1. 检查网络连接\n2. 使用 Chrome 浏览器\n3. 检查媒体音量');
+            };
+            
+            fallbackAudio.play().catch(err => {
+                console.error('Fallback audio error:', err);
+                voiceStatusIndicator.textContent = '❌ 请检查手机音量';
+            });
+        }
+
+        // ============ 原有功能（保持不变） ============
+        
         // 渲染单词本
         function renderWordbook() {
             if (appData.words.length === 0) {
@@ -427,7 +738,6 @@
             lines.forEach(line => {
                 line = line.trim();
                 if (!line) return;
-                // 支持逗号、空格、制表符分割
                 const parts = line.split(/[,\t]+/);
                 if (parts.length >= 2) {
                     const eng = parts[0].trim();
@@ -473,19 +783,6 @@
             spellResult.textContent = '';
         }
 
-        // 朗读单词（使用Web Speech API）
-        function speakWord(word) {
-            if (!word) return;
-            if ('speechSynthesis' in window) {
-                const utterance = new SpeechSynthesisUtterance(word);
-                utterance.lang = 'en-US';
-                utterance.rate = 0.9;
-                speechSynthesis.speak(utterance);
-            } else {
-                alert('您的浏览器不支持语音朗读');
-            }
-        }
-
         // 检查拼写
         function checkSpelling() {
             if (!currentWord) {
@@ -499,13 +796,11 @@
             }
             const isCorrect = userAnswer.toLowerCase() === currentWord.english.toLowerCase();
             const today = getToday();
-            // 记录日志
             appData.dictationLog.push({
                 date: today,
                 word: currentWord.english,
                 correct: isCorrect
             });
-            // 更新每日计数
             appData.dailyCount[today] = (appData.dailyCount[today] || 0) + 1;
             saveData();
 
@@ -596,6 +891,25 @@
             }
         });
 
+        // 支持回车键添加单词
+        newWordEn.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                btnAddWord.click();
+            }
+        });
+        newWordCn.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                btnAddWord.click();
+            }
+        });
+
+        // 支持听写界面回车键检查拼写
+        userSpellInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                btnCheckSpell.click();
+            }
+        });
+
         importArea.addEventListener('click', (e) => {
             if (e.target !== importTextarea && e.target !== btnImportPaste) {
                 importFile.click();
@@ -621,15 +935,15 @@
             if (currentWord) {
                 speakWord(currentWord.english);
             } else {
-                alert('没有选中单词');
+                alert('没有选中单词，请先点击"下一个"抽取单词');
             }
         });
 
         btnCheckSpell.addEventListener('click', checkSpelling);
         btnNextWord.addEventListener('click', () => {
             pickRandomWord();
-            if (currentWord) {
-                // 可选自动朗读
+            if (currentWord && speechSupported) {
+                // 可以选择是否自动朗读新单词
                 // speakWord(currentWord.english);
             }
         });
@@ -639,9 +953,22 @@
         renderWordbook();
         renderTodayRecord();
         updateStats();
+        
+        // 检测浏览器兼容性
+        checkBrowserCompatibility();
+        
         // 默认抽取一个单词
         if (appData.words.length > 0) pickRandomWord();
+        
+        // 如果语音支持，延迟初始化语音列表
+        if (speechSupported && availableVoices.length === 0) {
+            setTimeout(() => {
+                if (window.speechSynthesis.getVoices().length > 0) {
+                    availableVoices = window.speechSynthesis.getVoices();
+                    populateVoiceList();
+                    voiceSelect.classList.remove('hidden');
+                    voiceDot.classList.add('ready');
+                }
+            }, 1000);
+        }
     })();
-</script>
-</body>
-</html>
