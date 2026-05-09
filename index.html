@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AI 单词记忆打卡器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(145deg, #f0f4ff 0%, #e6edf7 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 16px;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .app-container {
+            width: 100%;
+            max-width: 500px;
+            background: rgba(255,255,255,0.7);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-radius: 28px;
+            box-shadow: 0 20px 40px rgba(0, 20, 50, 0.15), 0 6px 12px rgba(0,0,0,0.05);
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.6);
+        }
+
+        .header {
+            padding: 24px 20px 12px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 26px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #4f46e5, #7c3aed);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            letter-spacing: -0.5px;
+        }
+        .header .subtitle {
+            color: #64748b;
+            font-size: 14px;
+            margin-top: 4px;
+        }
+
+        .tab-bar {
+            display: flex;
+            margin: 8px 16px 0;
+            background: rgba(239, 246, 255, 0.7);
+            border-radius: 20px;
+            padding: 4px;
+            backdrop-filter: blur(12px);
+        }
+        .tab {
+            flex: 1;
+            text-align: center;
+            padding: 10px 0;
+            border-radius: 16px;
+            font-size: 15px;
+            font-weight: 500;
+            color: #475569;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .tab.active {
+            background: white;
+            color: #4f46e5;
+            box-shadow: 0 2px 8px rgba(79, 70, 229, 0.2);
+            font-weight: 600;
+        }
+
+        .panel {
+            display: none;
+            padding: 16px 18px 20px;
+            animation: fade 0.25s ease;
+        }
+        .panel.active {
+            display: block;
+        }
+        @keyframes fade {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .card {
+            background: white;
+            border-radius: 20px;
+            padding: 18px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.04);
+            border: 1px solid #f1f5f9;
+        }
+
+        .word-list {
+            max-height: 380px;
+            overflow-y: auto;
+            background: #f9fafc;
+            border-radius: 14px;
+            padding: 12px;
+            margin: 12px 0;
+        }
+        .word-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            background: white;
+            border-radius: 12px;
+            margin-bottom: 6px;
+            font-size: 16px;
+            border: 1px solid #eee;
+        }
+        .word-item .eng {
+            font-weight: 600;
+            color: #1e293b;
+        }
+        .word-item .chn {
+            color: #64748b;
+            margin-left: 8px;
+        }
+
+        button {
+            background: #4f46e5;
+            border: none;
+            color: white;
+            padding: 12px 18px;
+            border-radius: 14px;
+            font-weight: 600;
+            font-size: 15px;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px 10px rgba(79, 70, 229, 0.3);
+            width: 100%;
+            margin-top: 8px;
+        }
+        button:active {
+            transform: scale(0.97);
+            background: #4338ca;
+        }
+        button.secondary {
+            background: white;
+            color: #4f46e5;
+            border: 1px solid #4f46e5;
+            box-shadow: none;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+        input, textarea {
+            flex: 1;
+            padding: 12px 14px;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            font-size: 15px;
+            background: white;
+            outline: none;
+            transition: border 0.2s;
+        }
+        input:focus, textarea:focus {
+            border-color: #818cf8;
+            box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.15);
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            background: #f0f4ff;
+            border-radius: 18px;
+            padding: 16px;
+            margin: 12px 0;
+        }
+        .stat-item {
+            text-align: center;
+        }
+        .stat-num {
+            font-size: 28px;
+            font-weight: 700;
+            color: #4f46e5;
+        }
+        .stat-label {
+            font-size: 13px;
+            color: #64748b;
+        }
+
+        .dictation-box {
+            font-size: 36px;
+            text-align: center;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 20px 0;
+            letter-spacing: 1px;
+        }
+        .speak-btn {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 50px;
+            padding: 6px 16px;
+            font-size: 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+
+        .import-area {
+            border: 2px dashed #cbd5e1;
+            border-radius: 20px;
+            padding: 20px;
+            text-align: center;
+            color: #64748b;
+            margin: 16px 0;
+            transition: 0.2s;
+            cursor: pointer;
+        }
+        .import-area:hover {
+            border-color: #818cf8;
+            background: #f8faff;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div class="header">
+        <h1>📘 AI 单词打卡器</h1>
+        <div class="subtitle">自定义词本 · AI 听写 · 打卡统计</div>
+    </div>
+
+    <div class="tab-bar">
+        <div class="tab active" data-tab="wordbook">📚 单词本</div>
+        <div class="tab" data-tab="dictation">🎧 听写</div>
+        <div class="tab" data-tab="stats">📊 统计</div>
+    </div>
+
+    <!-- 单词本面板 -->
+    <div class="panel active" id="panel-wordbook">
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="font-size: 18px;">我的单词本</h3>
+                <span style="color: #4f46e5;" id="word-count">0 词</span>
+            </div>
+            <div class="word-list" id="word-list-container">
+                <div style="text-align: center; color: #94a3b8; padding: 32px;">点击下方添加单词或一键导入</div>
+            </div>
+            <div class="input-group">
+                <input type="text" id="new-word-en" placeholder="英文, 如 apple" style="flex:2;">
+                <input type="text" id="new-word-cn" placeholder="中文, 如 苹果" style="flex:2;">
+                <button style="width: auto; padding: 12px 16px; margin:0;" id="btn-add-word">添加</button>
+            </div>
+        </div>
+        <div class="card">
+            <h4 style="margin-bottom: 8px;">📥 一键导入单词本</h4>
+            <div class="import-area" id="import-area">
+                <p>点击选择文件 (JSON / TXT / CSV) 或粘贴内容</p>
+                <input type="file" id="import-file" accept=".json,.txt,.csv" style="display: none;">
+                <textarea id="import-textarea" placeholder="每行格式: 英文,中文&#10;例如:&#10;apple,苹果&#10;book,书" rows="4" style="width:100%; margin-top:10px;"></textarea>
+                <button class="secondary" id="btn-import-paste" style="margin-top:8px;">从文本框导入</button>
+            </div>
+            <p style="font-size:12px; color:#94a3b8; margin-top:6px;">支持格式：英文,中文 一行一个单词</p>
+        </div>
+    </div>
+
+    <!-- 听写面板 -->
+    <div class="panel" id="panel-dictation">
+        <div class="card">
+            <div style="display: flex; justify-content: space-between;">
+                <h3>AI 听写</h3>
+                <div class="speak-btn" id="btn-speak-current">🔊 朗读</div>
+            </div>
+            <div class="dictation-box" id="current-word-display">🍎</div>
+            <p style="text-align:center; color:#64748b;" id="hint-text">点击“开始听写”随机抽取单词</p>
+            <input type="text" id="user-spell-input" placeholder="输入你听到的单词..." style="margin:12px 0;">
+            <div style="display: flex; gap: 8px;">
+                <button id="btn-check-spell" style="flex:2;">检查拼写</button>
+                <button class="secondary" id="btn-next-word" style="flex:1;">下一个</button>
+            </div>
+            <div id="spell-result" style="margin-top:12px; font-weight:500; text-align:center;"></div>
+        </div>
+        <div class="card">
+            <p style="font-weight:600;">📋 今日听写记录</p>
+            <div id="today-record" style="max-height:150px; overflow-y:auto; font-size:14px; color:#334155;"></div>
+        </div>
+    </div>
+
+    <!-- 统计面板 -->
+    <div class="panel" id="panel-stats">
+        <div class="stats">
+            <div class="stat-item">
+                <div class="stat-num" id="total-words-stat">0</div>
+                <div class="stat-label">总单词</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-num" id="today-dictation-count">0</div>
+                <div class="stat-label">今日听写</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-num" id="accuracy-rate">0%</div>
+                <div class="stat-label">正确率</div>
+            </div>
+        </div>
+        <div class="card">
+            <h4>📅 本周打卡日历</h4>
+            <div id="week-calendar" style="display:flex; gap:8px; justify-content: space-around; margin-top:12px;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function() {
+        const STORAGE_KEY = 'ai_word_app_data';
+        let appData = {
+            words: [],
+            dictationLog: [],
+            dailyCount: {}
+        };
+
+        function loadData() {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    appData.words = parsed.words || [];
+                    appData.dictationLog = parsed.dictationLog || [];
+                    appData.dailyCount = parsed.dailyCount || {};
+                } catch (e) {}
+            }
+        }
+        function saveData() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+        }
+
+        let currentWord = null;
+
+        // UI元素
+        const tabs = document.querySelectorAll('.tab');
+        const panels = {
+            wordbook: document.getElementById('panel-wordbook'),
+            dictation: document.getElementById('panel-dictation'),
+            stats: document.getElementById('panel-stats')
+        };
+        const wordListContainer = document.getElementById('word-list-container');
+        const wordCountSpan = document.getElementById('word-count');
+        const newWordEn = document.getElementById('new-word-en');
+        const newWordCn = document.getElementById('new-word-cn');
+        const btnAddWord = document.getElementById('btn-add-word');
+        const importFile = document.getElementById('import-file');
+        const importTextarea = document.getElementById('import-textarea');
+        const btnImportPaste = document.getElementById('btn-import-paste');
+        const importArea = document.getElementById('import-area');
+        const currentWordDisplay = document.getElementById('current-word-display');
+        const hintText = document.getElementById('hint-text');
+        const userSpellInput = document.getElementById('user-spell-input');
+        const btnCheckSpell = document.getElementById('btn-check-spell');
+        const btnNextWord = document.getElementById('btn-next-word');
+        const spellResult = document.getElementById('spell-result');
+        const todayRecord = document.getElementById('today-record');
+        const btnSpeakCurrent = document.getElementById('btn-speak-current');
+        const totalWordsStat = document.getElementById('total-words-stat');
+        const todayDictationCount = document.getElementById('today-dictation-count');
+        const accuracyRate = document.getElementById('accuracy-rate');
+        const weekCalendar = document.getElementById('week-calendar');
+
+        // 工具：今天日期
+        function getToday() {
+            return new Date().toISOString().split('T')[0];
+        }
+
+        // 渲染单词本
+        function renderWordbook() {
+            if (appData.words.length === 0) {
+                wordListContainer.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:32px;">还没有单词，添加或导入吧</div>';
+            } else {
+                wordListContainer.innerHTML = appData.words.map((w, i) => `
+                    <div class="word-item">
+                        <span><span class="eng">${escHtml(w.english)}</span> <span class="chn">${escHtml(w.chinese)}</span></span>
+                        <span style="color:#ef4444;cursor:pointer;" data-index="${i}" class="del-word">✕</span>
+                    </div>
+                `).join('');
+                document.querySelectorAll('.del-word').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const idx = e.target.getAttribute('data-index');
+                        appData.words.splice(idx, 1);
+                        saveData();
+                        renderWordbook();
+                        updateStats();
+                    });
+                });
+            }
+            wordCountSpan.textContent = appData.words.length + ' 词';
+        }
+
+        function escHtml(str) {
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        }
+
+        // 添加单词
+        function addWord(english, chinese) {
+            if (!english.trim() || !chinese.trim()) return false;
+            appData.words.push({ english: english.trim(), chinese: chinese.trim() });
+            saveData();
+            renderWordbook();
+            updateStats();
+            return true;
+        }
+
+        // 导入单词
+        function importWordsFromText(text) {
+            const lines = text.split(/\n/);
+            let count = 0;
+            lines.forEach(line => {
+                line = line.trim();
+                if (!line) return;
+                // 支持逗号、空格、制表符分割
+                const parts = line.split(/[,\t]+/);
+                if (parts.length >= 2) {
+                    const eng = parts[0].trim();
+                    const chn = parts.slice(1).join(',').trim();
+                    if (eng && chn) {
+                        appData.words.push({ english: eng, chinese: chn });
+                        count++;
+                    }
+                }
+            });
+            if (count > 0) {
+                saveData();
+                renderWordbook();
+                updateStats();
+            }
+            return count;
+        }
+
+        // 文件读取导入
+        function handleFileSelect(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const content = e.target.result;
+                const count = importWordsFromText(content);
+                alert(count > 0 ? `成功导入 ${count} 个单词` : '未识别到有效单词');
+            };
+            reader.readAsText(file);
+        }
+
+        // 听写：随机抽取单词
+        function pickRandomWord() {
+            if (appData.words.length === 0) {
+                currentWord = null;
+                currentWordDisplay.textContent = '❌';
+                hintText.textContent = '请先添加单词到单词本';
+                return;
+            }
+            const randomIndex = Math.floor(Math.random() * appData.words.length);
+            currentWord = appData.words[randomIndex];
+            currentWordDisplay.textContent = '🔊';
+            hintText.textContent = '点击🔊按钮朗读单词';
+            userSpellInput.value = '';
+            spellResult.textContent = '';
+        }
+
+        // 朗读单词（使用Web Speech API）
+        function speakWord(word) {
+            if (!word) return;
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(word);
+                utterance.lang = 'en-US';
+                utterance.rate = 0.9;
+                speechSynthesis.speak(utterance);
+            } else {
+                alert('您的浏览器不支持语音朗读');
+            }
+        }
+
+        // 检查拼写
+        function checkSpelling() {
+            if (!currentWord) {
+                spellResult.textContent = '⚠️ 请先抽取单词';
+                return;
+            }
+            const userAnswer = userSpellInput.value.trim();
+            if (!userAnswer) {
+                spellResult.textContent = '请输入单词';
+                return;
+            }
+            const isCorrect = userAnswer.toLowerCase() === currentWord.english.toLowerCase();
+            const today = getToday();
+            // 记录日志
+            appData.dictationLog.push({
+                date: today,
+                word: currentWord.english,
+                correct: isCorrect
+            });
+            // 更新每日计数
+            appData.dailyCount[today] = (appData.dailyCount[today] || 0) + 1;
+            saveData();
+
+            spellResult.innerHTML = isCorrect 
+                ? '✅ 正确！拼写很棒' 
+                : `❌ 错误，正确答案是 <b>${currentWord.english}</b>`;
+            renderTodayRecord();
+            updateStats();
+        }
+
+        // 渲染今日听写记录
+        function renderTodayRecord() {
+            const today = getToday();
+            const todayLogs = appData.dictationLog.filter(log => log.date === today);
+            if (todayLogs.length === 0) {
+                todayRecord.innerHTML = '<div style="color:#94a3b8;">暂无记录</div>';
+                return;
+            }
+            todayRecord.innerHTML = todayLogs.slice().reverse().map(log => 
+                `<div style="margin-bottom:4px;">${log.correct ? '✅' : '❌'} ${log.word}</div>`
+            ).join('');
+        }
+
+        // 更新统计面板
+        function updateStats() {
+            totalWordsStat.textContent = appData.words.length;
+            const today = getToday();
+            const todayCount = appData.dailyCount[today] || 0;
+            todayDictationCount.textContent = todayCount;
+
+            const todayLogs = appData.dictationLog.filter(log => log.date === today);
+            const correctCount = todayLogs.filter(log => log.correct).length;
+            const rate = todayLogs.length > 0 ? Math.round((correctCount / todayLogs.length) * 100) : 0;
+            accuracyRate.textContent = rate + '%';
+
+            renderWeekCalendar();
+        }
+
+        // 本周日历
+        function renderWeekCalendar() {
+            const days = ['日', '一', '二', '三', '四', '五', '六'];
+            const today = new Date();
+            const dayOfWeek = today.getDay();
+            const startOfWeek = new Date(today);
+            startOfWeek.setDate(today.getDate() - dayOfWeek);
+
+            let html = '';
+            for (let i = 0; i < 7; i++) {
+                const d = new Date(startOfWeek);
+                d.setDate(startOfWeek.getDate() + i);
+                const dateStr = d.toISOString().split('T')[0];
+                const count = appData.dailyCount[dateStr] || 0;
+                const isToday = dateStr === getToday();
+                html += `<div style="text-align:center;flex:1;">
+                    <div style="font-size:12px;color:#64748b;">${days[i]}</div>
+                    <div style="background:${isToday ? '#4f46e5' : '#e2e8f0'};color:${isToday ? 'white' : '#1e293b'};border-radius:12px;padding:4px 0;margin-top:4px;font-weight:600;">${count}</div>
+                </div>`;
+            }
+            weekCalendar.innerHTML = html;
+        }
+
+        // 切换标签页
+        function switchTab(tabName) {
+            tabs.forEach(t => t.classList.remove('active'));
+            document.querySelector(`.tab[data-tab="${tabName}"]`).classList.add('active');
+            for (let key in panels) {
+                panels[key].classList.remove('active');
+            }
+            panels[tabName].classList.add('active');
+            if (tabName === 'stats') updateStats();
+            if (tabName === 'dictation') {
+                renderTodayRecord();
+                if (!currentWord && appData.words.length > 0) pickRandomWord();
+            }
+        }
+
+        // 事件绑定
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+        });
+
+        btnAddWord.addEventListener('click', () => {
+            if (addWord(newWordEn.value, newWordCn.value)) {
+                newWordEn.value = '';
+                newWordCn.value = '';
+            } else {
+                alert('请填写英文和中文');
+            }
+        });
+
+        importArea.addEventListener('click', (e) => {
+            if (e.target !== importTextarea && e.target !== btnImportPaste) {
+                importFile.click();
+            }
+        });
+        importFile.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+        btnImportPaste.addEventListener('click', () => {
+            const text = importTextarea.value.trim();
+            if (!text) {
+                alert('请粘贴内容');
+                return;
+            }
+            const count = importWordsFromText(text);
+            alert(count > 0 ? `成功导入 ${count} 个单词` : '未识别到有效单词');
+            importTextarea.value = '';
+        });
+
+        btnSpeakCurrent.addEventListener('click', () => {
+            if (currentWord) {
+                speakWord(currentWord.english);
+            } else {
+                alert('没有选中单词');
+            }
+        });
+
+        btnCheckSpell.addEventListener('click', checkSpelling);
+        btnNextWord.addEventListener('click', () => {
+            pickRandomWord();
+            if (currentWord) {
+                // 可选自动朗读
+                // speakWord(currentWord.english);
+            }
+        });
+
+        // 初始化
+        loadData();
+        renderWordbook();
+        renderTodayRecord();
+        updateStats();
+        // 默认抽取一个单词
+        if (appData.words.length > 0) pickRandomWord();
+    })();
+</script>
+</body>
+</html>
